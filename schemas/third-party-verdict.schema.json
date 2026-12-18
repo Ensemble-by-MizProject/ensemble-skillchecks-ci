@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ensemble.local/schemas/third-party-verdict.schema.json",
+  "title": "Ensemble Third-Party Skill Scan Verdict (v1)",
+  "type": "object",
+  "required": ["schemaVersion", "scanner", "verdict", "results"],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "scanner": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string" }
+      }
+    },
+    "scannedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "verdict": {
+      "type": "string",
+      "enum": ["pass", "warn", "fail", "block", "error"]
+    },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "verdict"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": ["pass", "warn", "fail", "block", "error"]
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["code", "severity", "message"],
+              "properties": {
+                "code": { "type": "string", "minLength": 1 },
+                "severity": {
+                  "type": "string",
+                  "enum": ["block", "warning", "error", "critical", "high", "medium", "low"]
+                },
+                "line": { "type": ["integer", "null"], "minimum": 1 },
+                "message": { "type": "string", "minLength": 1 },
+                "excerpt": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

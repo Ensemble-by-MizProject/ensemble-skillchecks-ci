@@ -1,0 +1,124 @@
+name: "Ensemble Skill Security Index & Package"
+description: "Index .md skill files for security vulnerabilities, verify third-party scan verdicts, and package verified skills with a version ID."
+author: "Ensemble"
+
+inputs:
+  skills-root:
+    description: "Root directory containing skill folders (<slug>/SKILL.md) or Markdown files."
+    required: false
+    default: "."
+  layout-mode:
+    description: "Discovery layout: 'community-root' (<root>/<slug>/SKILL.md) or 'recursive-md'."
+    required: false
+    default: "community-root"
+  default-author:
+    description: "Default author slug for ensemble://skills/community/<author>/<slug> URIs (defaults to repository owner)."
+    required: false
+    default: ""
+  branch-policy:
+    description: "Git branch policy enforcement ('strict', 'warn', or 'off'). Enforces main OR origin only."
+    required: false
+    default: "strict"
+  third-party-reports:
+    description: "Comma or newline-separated file paths or globs to third-party scan reports (SARIF 2.1.0, Native Verdict JSON, Semgrep JSON, or Gitleaks JSON)."
+    required: false
+    default: ""
+  verdict-policy:
+    description: "Verdict reconciliation policy: 'corroborate', 'require-third-party', or 'builtin-only'."
+    required: false
+    default: "corroborate"
+  required-scanners:
+    description: "Comma-separated third-party scanner names required to complete cleanly without blocking findings."
+    required: false
+    default: ""
+  fail-on-warning:
+    description: "Treat warning-level findings as blocking failures ('true' or 'false')."
+    required: false
+    default: "false"
+  version-id:
+    description: "Explicit version ID override (for example, 'v1.2.0')."
+    required: false
+    default: ""
+  base-version:
+    description: "Base version prefix used when generating deterministic version IDs (v<base>-<YYYYMMDD>.<short_sha>)."
+    required: false
+    default: "1.0.0"
+  output-dir:
+    description: "Directory where skills-index.json, bundle-manifest.json, verdict-summary.md, checksums, and archives are written."
+    required: false
+    default: "dist/ensemble-skills"
+  archive-format:
+    description: "Comma-separated archive formats to build: 'tar.gz', 'zip', 'tar.gz,zip', or 'none'."
+    required: false
+    default: "tar.gz"
+
+outputs:
+  verdict:
+    description: "Overall security verdict: PASS, WARN, or BLOCK."
+    value: ${{ steps.run.outputs.verdict }}
+  version-id:
+    description: "Generated or explicit package version ID."
+    value: ${{ steps.run.outputs.version-id }}
+  content-sha256:
+    description: "Deterministic SHA-256 over sorted (slug, sha256) pairs of indexed skills."
+    value: ${{ steps.run.outputs.content-sha256 }}
+  bundle-path:
+    description: "Path to the primary packaged archive (empty when verdict is BLOCK or archive-format is none)."
+    value: ${{ steps.run.outputs.bundle-path }}
+  bundle-sha256:
+    description: "SHA-256 hex digest of the primary packaged archive."
+    value: ${{ steps.run.outputs.bundle-sha256 }}
+  manifest-path:
+    description: "Path to bundle-manifest.json (empty when verdict is BLOCK)."
+    value: ${{ steps.run.outputs.manifest-path }}
+  index-path:
+    description: "Path to skills-index.json."
+    value: ${{ steps.run.outputs.index-path }}
+  checksums-path:
+    description: "Path to the sha256sum checksum file (empty when verdict is BLOCK)."
+    value: ${{ steps.run.outputs.checksums-path }}
+  skills-count:
+    description: "Total number of indexed skills."
+    value: ${{ steps.run.outputs.skills-count }}
+  passed-count:
+    description: "Count of skills with PASS verdict."
+    value: ${{ steps.run.outputs.passed-count }}
+  warned-count:
+    description: "Count of skills with WARN verdict."
+    value: ${{ steps.run.outputs.warned-count }}
+  blocked-count:
+    description: "Count of skills with BLOCK verdict."
+    value: ${{ steps.run.outputs.blocked-count }}
+  third-party-verified:
+    description: "Whether third-party verification succeeded ('true' or 'false')."
+    value: ${{ steps.run.outputs.third-party-verified }}
+
+runs:
+  using: "composite"
+  steps:
+    - id: run
+      shell: bash
+      env:
+        INPUT_SKILLS_ROOT: ${{ inputs.skills-root }}
+        INPUT_LAYOUT_MODE: ${{ inputs.layout-mode }}
+        INPUT_DEFAULT_AUTHOR: ${{ inputs.default-author }}
+        INPUT_BRANCH_POLICY: ${{ inputs.branch-policy }}
+        INPUT_THIRD_PARTY_REPORTS: ${{ inputs.third-party-reports }}
+        INPUT_VERDICT_POLICY: ${{ inputs.verdict-policy }}
+        INPUT_REQUIRED_SCANNERS: ${{ inputs.required-scanners }}
+        INPUT_FAIL_ON_WARNING: ${{ inputs.fail-on-warning }}
+        INPUT_VERSION_ID: ${{ inputs.version-id }}
+        INPUT_BASE_VERSION: ${{ inputs.base-version }}
+        INPUT_OUTPUT_DIR: ${{ inputs.output-dir }}
+        INPUT_ARCHIVE_FORMAT: ${{ inputs.archive-format }}
+      run: |
+        set -euo pipefail
+        if command -v python3 >/dev/null 2>&1; then
+          PY_BIN="python3"
+        elif command -v python >/dev/null 2>&1; then
+          PY_BIN="python"
+        else
+          echo "::error::Python 3 is required to run ensemble-skill-ci."
+          exit 1
+        fi
+        exec "$PY_BIN" "${GITHUB_ACTION_PATH}/scripts/run_action.py"

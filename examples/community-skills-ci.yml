@@ -1,0 +1,47 @@
+name: Ensemble Community Skills CI
+
+on:
+  pull_request:
+    branches: [main, origin]
+  push:
+    branches: [main, origin]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-package-skills:
+    name: Index, Scan, and Package Skills
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Optional: Run your preferred third-party scanner and output SARIF/JSON before verification.
+      # For example, Semgrep or Gitleaks writing to reports/third-party.json.
+
+      - name: Run Ensemble Skill Security Index & Package
+        id: ensemble_skills
+        uses: ./
+        with:
+          skills-root: "."
+          layout-mode: "community-root"
+          branch-policy: "strict"
+          verdict-policy: "corroborate"
+          # third-party-reports: "reports/*.sarif,reports/gitleaks.json"
+          # required-scanners: "semgrep,gitleaks"
+          base-version: "1.0.0"
+          output-dir: "dist/ensemble-skills"
+          archive-format: "tar.gz,zip"
+
+      - name: Upload Indexed Skill Bundle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ensemble-skills-${{ steps.ensemble_skills.outputs.version-id }}
+          path: dist/ensemble-skills/
+          if-no-files-found: error

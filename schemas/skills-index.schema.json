@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ensemble.local/schemas/skills-index.schema.json",
+  "title": "Ensemble Skills Index (v1)",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "toolVersion",
+    "versionId",
+    "generatedAt",
+    "verdict",
+    "contentSha256",
+    "counts",
+    "skills"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "string" },
+    "toolVersion": { "type": "string" },
+    "versionId": { "type": "string" },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "repository": { "type": "string" },
+    "skillsRoot": { "type": "string" },
+    "layoutMode": { "type": "string", "enum": ["community-root", "recursive-md"] },
+    "verdict": { "type": "string", "enum": ["PASS", "WARN", "BLOCK"] },
+    "contentSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "counts": {
+      "type": "object",
+      "required": ["total", "passed", "warned", "blocked"],
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "passed": { "type": "integer", "minimum": 0 },
+        "warned": { "type": "integer", "minimum": 0 },
+        "blocked": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "slug",
+          "author",
+          "uri",
+          "path",
+          "sha256",
+          "builtinPassed",
+          "finalVerdict"
+        ],
+        "properties": {
+          "slug": { "type": "string" },
+          "author": { "type": "string" },
+          "uri": { "type": "string" },
+          "path": { "type": "string" },
+          "fileName": { "type": "string" },
+          "byteSize": { "type": "integer", "minimum": 0 },
+          "lineCount": { "type": "integer", "minimum": 0 },
+          "sha256": { "type": "string" },
+          "title": { "type": "string" },
+          "description": { "type": "string" },
+          "declaredVersion": { "type": ["string", "null"] },
+          "builtinPassed": { "type": "boolean" },
+          "finalVerdict": { "type": "string", "enum": ["PASS", "WARN", "BLOCK"] }
+        }
+      }
+    }
+  }
+}

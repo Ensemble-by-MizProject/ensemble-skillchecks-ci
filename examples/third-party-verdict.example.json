@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "1.0.0",
+  "scanner": {
+    "name": "example-policy-scanner",
+    "version": "1.0.0"
+  },
+  "scannedAt": "2026-12-18T12:00:00Z",
+  "verdict": "pass",
+  "results": [
+    {
+      "path": "slow-burn-pacing/SKILL.md",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "verdict": "pass",
+      "findings": []
+    }
+  ]
+}
