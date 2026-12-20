@@ -16,9 +16,9 @@ inputs:
     required: false
     default: ""
   branch-policy:
-    description: "Git branch policy enforcement ('strict', 'warn', or 'off'). Enforces main OR origin only."
+    description: "Optional legacy Git branch policy check ('off', 'warn', or 'strict'). Immutable sealed release tags replace main/origin branch tracking."
     required: false
-    default: "strict"
+    default: "off"
   third-party-reports:
     description: "Comma or newline-separated file paths or globs to third-party scan reports (SARIF 2.1.0, Native Verdict JSON, Semgrep JSON, or Gitleaks JSON)."
     required: false

@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import tarfile
 import zipfile
 from dataclasses import dataclass
@@ -19,6 +20,27 @@ from .verdict import VerifiedRepositoryVerdict
 
 _RE_VERSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _RE_BASE_VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_RE_COMMIT_SHA = re.compile(r"^[a-fA-F0-9]{40}$")
+
+
+def _resolve_commit_sha(skills_root: Path) -> str | None:
+    """Resolves the exact 40-char commit SHA from GITHUB_SHA or local git HEAD."""
+    env_sha = os.environ.get("GITHUB_SHA", "").strip()
+    if _RE_COMMIT_SHA.match(env_sha):
+        return env_sha.lower()
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(skills_root), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        candidate = proc.stdout.strip()
+        if proc.returncode == 0 and _RE_COMMIT_SHA.match(candidate):
+            return candidate.lower()
+    except OSError:
+        return None
+    return None
 
 
 @dataclass
@@ -148,6 +170,7 @@ def _write_json(path: Path, payload: object) -> bytes:
 def _build_skills_index_payload(
     verdict: VerifiedRepositoryVerdict,
     version_id: str,
+    commit_sha: str | None,
     content_sha256: str,
     generated_at: str,
     repository_name: str,
@@ -156,6 +179,8 @@ def _build_skills_index_payload(
         "schemaVersion": SCHEMA_VERSION,
         "toolVersion": __version__,
         "versionId": version_id,
+        "tagName": version_id,
+        "commitSha": commit_sha,
         "generatedAt": generated_at,
         "repository": repository_name,
         "skillsRoot": verdict.scan.skills_root,
@@ -337,10 +362,11 @@ def package_verified_skills(
     formats = parse_archive_formats(archive_format_spec)
 
     repo_label = repository_name.strip() or os.environ.get("GITHUB_REPOSITORY", "").strip() or "local"
+    commit_sha = _resolve_commit_sha(Path(verdict.scan.skills_root))
 
     index_path = output_dir / "skills-index.json"
     index_payload = _build_skills_index_payload(
-        verdict, version_id, content_sha256, generated_at, repo_label
+        verdict, version_id, commit_sha, content_sha256, generated_at, repo_label
     )
     index_bytes = _write_json(index_path, index_payload)
     index_sha = hashlib.sha256(index_bytes).hexdigest()
@@ -361,6 +387,8 @@ def package_verified_skills(
                 {
                     "schemaVersion": SCHEMA_VERSION,
                     "versionId": version_id,
+                    "tagName": version_id,
+                    "commitSha": commit_sha,
                     "generatedAt": generated_at,
                     "repository": repo_label,
                     "verdict": verdict.overall_verdict,
@@ -403,6 +431,8 @@ def package_verified_skills(
         manifest_payload = {
             "schemaVersion": SCHEMA_VERSION,
             "versionId": version_id,
+            "tagName": version_id,
+            "commitSha": commit_sha,
             "generatedAt": generated_at,
             "repository": repo_label,
             "verdict": verdict.overall_verdict,
@@ -422,6 +452,7 @@ def package_verified_skills(
                     "uri": s.uri,
                     "path": f"{s.slug}/SKILL.md",
                     "sha256": s.sha256,
+                    "declaredVersion": s.declared_version,
                     "verdict": s.final_verdict,
                 }
                 for s in sorted(verdict.scan.skills, key=lambda item: item.slug)

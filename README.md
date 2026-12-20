@@ -11,7 +11,7 @@ It indexes every `SKILL.md` file in a repository, scans for security vulnerabili
 3. **Zero External Links:** Blocks external URLs (`http://`, `https://`, `www.`, `ftp://`, `file://`, `javascript:`, `data:`), HTML link tags, Markdown reference links, and link-following directives. Only internal `ensemble://project/*`, `ensemble://guide/*`, and `ensemble://skills/community/*` URIs are allowed.
 4. **Zero CLI or Script Execution:** Blocks executable fenced code blocks (`bash`, `sh`, `powershell`, `python`, `node`, etc.), shebangs, shell prompts, inline CLI commands (`curl`, `wget`, `pip`, `npm`, `rm -rf`, `sudo`), subshells, and `ensemble --...` flags.
 5. **Prompt-Override Defense:** Blocks instruction-override, security-bypass, and data-exfiltration directives.
-6. **Community Repository Layout & Branch Policy:** In `community-root` mode, enforces `<root>/<skill-slug>/SKILL.md` structure and valid slugs (`[a-z0-9][a-z0-9_-]*`, 2 to 64 chars). Checks Git refs so repositories never host both `main` and `origin` branches simultaneously.
+6. **Community Repository Layout & Sealed Tag Releases:** In `community-root` mode, enforces `<root>/<skill-slug>/SKILL.md` structure and valid slugs (`[a-z0-9][a-z0-9_-]*`, 2 to 64 chars). Instead of trusting mutable `main` or `origin` branches, releases are sealed as immutable Git tags (`v<base-version>-<YYYYMMDD>.<12-hex-content-sha256>`) with `bundle-manifest.json` and `skills-index.json` attached to the corresponding GitHub Release. (Legacy `branch-policy` defaults to `off`, with `warn`/`strict` still available if needed.)
 
 ## Third-Party Verdict Verification
 
@@ -40,7 +40,7 @@ Copy `examples/community-skills-ci.yml` into `.github/workflows/skills-ci.yml` i
   with:
     skills-root: "."
     layout-mode: "community-root"
-    branch-policy: "strict"
+    branch-policy: "off"
     third-party-reports: "reports/*.sarif,reports/gitleaks.json"
     verdict-policy: "corroborate"
     required-scanners: "gitleaks"
@@ -48,6 +48,14 @@ Copy `examples/community-skills-ci.yml` into `.github/workflows/skills-ci.yml` i
     output-dir: "dist/ensemble-skills"
     archive-format: "tar.gz,zip"
 ```
+
+## Sealed Tag-Based Releases (Marketplace Truth Source)
+
+Mutable branches (`main`, `origin`) can drift or receive unexpected payloads after review. Ensemble Desktop and the marketplace registry treat the sealed release tag produced by `ensemble-ci-checks` as the truth source:
+
+1. CI scans the repository and computes `contentSha256` and deterministic tag `versionId` (`v<base-version>-<YYYYMMDD>.<first-12-chars-of-contentSha256>`).
+2. When `verdict` is `PASS` or `WARN`, the workflow pushes an annotated Git tag matching `versionId` pinned to `GITHUB_SHA` and attaches `bundle-manifest.json`, `skills-index.json`, `ensemble-skills-<versionId>.sha256`, and archives to the GitHub Release.
+3. Ensemble Desktop resolves the sealed tag via `info/refs`, downloads `bundle-manifest.json` from that exact GitHub Release, and verifies `commitSha`, `contentSha256`, and every `SKILL.md` SHA-256 digest plus local static security checks before allowing installation.
 
 ## Outputs & Packaged Artifacts
 

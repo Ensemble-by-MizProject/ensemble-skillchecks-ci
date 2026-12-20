@@ -581,6 +581,52 @@ class PackagerAndCliTests(unittest.TestCase):
         self.assertEqual(verdict.passed_count, 12)
         self.assertEqual(verdict.blocked_count, 0)
 
+    def test_sealed_release_manifest_fields_and_default_branch_policy_off(self) -> None:
+        from ensemble_skill_ci.cli import build_parser
+
+        parser = build_parser()
+        parsed_args = parser.parse_args([])
+        self.assertEqual(parsed_args.branch_policy, "off")
+
+        fake_sha = "abcdef0123456789abcdef0123456789abcdef01"
+        old_sha = os.environ.get("GITHUB_SHA")
+        os.environ["GITHUB_SHA"] = fake_sha
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_path = Path(tmp)
+                skills_root = tmp_path / "skills"
+                _write_skill(
+                    skills_root,
+                    "sealed-skill",
+                    "---\nname: sealed-skill\nversion: 1.2.3\n---\n\n# Sealed Skill\n\nClean offline guidance.\n",
+                )
+                out_dir = tmp_path / "out"
+                rc = cli_main(
+                    [
+                        "--skills-root",
+                        str(skills_root),
+                        "--output-dir",
+                        str(out_dir),
+                        "--base-version",
+                        "1.2.3",
+                    ]
+                )
+                self.assertEqual(rc, 0)
+                manifest = json.loads((out_dir / "bundle-manifest.json").read_text(encoding="utf-8"))
+                index = json.loads((out_dir / "skills-index.json").read_text(encoding="utf-8"))
+                self.assertEqual(manifest["tagName"], manifest["versionId"])
+                self.assertEqual(manifest["commitSha"], fake_sha)
+                self.assertEqual(index["tagName"], manifest["versionId"])
+                self.assertEqual(index["commitSha"], fake_sha)
+                self.assertEqual(manifest["skills"][0]["declaredVersion"], "1.2.3")
+                self.assertTrue(manifest["versionId"].startswith("v1.2.3-"))
+                self.assertTrue(manifest["versionId"].endswith(manifest["contentSha256"][:12]))
+        finally:
+            if old_sha is None:
+                os.environ.pop("GITHUB_SHA", None)
+            else:
+                os.environ["GITHUB_SHA"] = old_sha
+
 
 if __name__ == "__main__":
     unittest.main()

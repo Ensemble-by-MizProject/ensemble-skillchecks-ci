@@ -68,8 +68,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--branch-policy",
         choices=("strict", "warn", "off"),
-        default=_env_str("INPUT_BRANCH_POLICY", "strict") or "strict",
-        help="Git branch policy check mode (default: strict).",
+        default=_env_str("INPUT_BRANCH_POLICY", "off") or "off",
+        help="Optional legacy Git branch policy check mode (default: off; sealed release tags replace branch tracking).",
     )
     parser.add_argument(
         "--third-party-reports",

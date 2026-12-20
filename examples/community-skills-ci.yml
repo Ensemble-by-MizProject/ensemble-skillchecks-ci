@@ -2,10 +2,9 @@ name: Ensemble Community Skills CI
 
 on:
   pull_request:
-    branches: [main, origin]
+    branches: [main]
   push:
-    branches: [main, origin]
-    tags: ["v*"]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -13,8 +12,10 @@ permissions:
 
 jobs:
   verify-and-package-skills:
-    name: Index, Scan, and Package Skills
+    name: Index, Scan, and Seal Release Tag
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -26,11 +27,11 @@ jobs:
 
       - name: Run Ensemble Skill Security Index & Package
         id: ensemble_skills
-        uses: ./
+        uses: Mizumo-prjkt/ensemble-skillchecks-ci@v1
         with:
           skills-root: "."
           layout-mode: "community-root"
-          branch-policy: "strict"
+          branch-policy: "off"
           verdict-policy: "corroborate"
           # third-party-reports: "reports/*.sarif,reports/gitleaks.json"
           # required-scanners: "semgrep,gitleaks"
@@ -38,10 +39,38 @@ jobs:
           output-dir: "dist/ensemble-skills"
           archive-format: "tar.gz,zip"
 
-      - name: Upload Indexed Skill Bundle
+      - name: Upload Indexed Skill Bundle Artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ensemble-skills-${{ steps.ensemble_skills.outputs.version-id }}
           path: dist/ensemble-skills/
           if-no-files-found: error
+
+      - name: Seal Release Tag & Publish GitHub Release
+        if: >-
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          (steps.ensemble_skills.outputs.verdict == 'PASS' || steps.ensemble_skills.outputs.verdict == 'WARN')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.ensemble_skills.outputs.version-id }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if git ls-remote --tags origin "refs/tags/${TAG_NAME}" | grep -q "${TAG_NAME}"; then
+            echo "Sealed tag ${TAG_NAME} already exists; skipping duplicate release."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${TAG_NAME}" "${COMMIT_SHA}" -m "Ensemble sealed skill release ${TAG_NAME}"
+          git push origin "refs/tags/${TAG_NAME}"
+          gh release create "${TAG_NAME}" \
+            dist/ensemble-skills/bundle-manifest.json \
+            dist/ensemble-skills/skills-index.json \
+            dist/ensemble-skills/verdict-summary.md \
+            dist/ensemble-skills/ensemble-skills-"${TAG_NAME}".sha256 \
+            dist/ensemble-skills/ensemble-skills-"${TAG_NAME}".tar.gz \
+            dist/ensemble-skills/ensemble-skills-"${TAG_NAME}".zip \
+            --title "${TAG_NAME}" \
+            --notes-file dist/ensemble-skills/verdict-summary.md
