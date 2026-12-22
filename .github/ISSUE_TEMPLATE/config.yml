@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: "Report a Security Vulnerability in Ensemble Desktop (Private Advisory)"
+    url: https://github.com/Ensemble-by-MizProject/ensemble/security/advisories/new
+    about: "Use GitHub's internal Private Vulnerability Reporting for Ensemble Desktop, scanner bypasses, or sandbox issues. Do not open public issues for unpatched flaws."
+  - name: "Report a Compromised Skill or Malicious Plugin (Private Advisory)"
+    url: https://github.com/Ensemble-by-MizProject/ensemble-vulnerability-reports/security/advisories/new
+    about: "Privately report compromised SKILL.md entries, malicious .er plugins, or compromised publisher accounts for maintainer review and revocations.json updates."
+  - name: "Vulnerability Report Draft Templates (Images & References)"
+    url: https://github.com/Ensemble-by-MizProject/ensemble/blob/rust-impl/guidelines/security/VULNERABILITY-REPORT-DRAFTS.md
+    about: "Copy-ready Markdown drafts for private security advisories with structured sections for screenshots, logs, hashes, and references."

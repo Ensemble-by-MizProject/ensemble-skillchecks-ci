@@ -1,0 +1,122 @@
+name: "Request Fandom or Lore Source Allowlist"
+description: "Propose a wiki, lore encyclopedia, or community forum domain for Ensemble's curated skill reference allowlist."
+title: "[Source Allowlist]: <domain.example>"
+labels: ["source-allowlist", "skills-security"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form to propose a new domain for Ensemble's curated HTTPS skill reference allowlist (`ALLOWED_REFERENCE_DOMAINS`, kept in sync between `ensemble-skillchecks-ci` and Ensemble Desktop).
+
+        **Eligibility summary:**
+        - Must be strictly `https://` with an ASCII-only hostname (no Punycode `xn--`, IP literals, URL shorteners, or raw file/paste hosts).
+        - Must include **live screenshots** and **Wayback Machine captures spanning at least 5 years** showing **consistent fandom/lore service** over that entire period (domains repurposed from unrelated sites are rejected).
+        - If a dedicated wiki migrated away from another platform within the last 5 years (for example, Minecraft Wiki moving from Fandom to `minecraft.wiki`), attach an **official migration notice** plus 5+ years of consistent history for the predecessor site.
+
+  - type: input
+    id: proposed_domain
+    attributes:
+      label: "Proposed Domain"
+      description: "Exact canonical root domain (lowercase, ASCII-only, no protocol, no trailing path, no Punycode)."
+      placeholder: "example-lore.wiki"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: source_category
+    attributes:
+      label: "Source Category"
+      description: "Choose the category that best describes this reference site."
+      options:
+        - "Fandom Wiki / Lore Encyclopedia"
+        - "Community Lore Forum / Discussion Board"
+        - "Official Franchise Database / Glossary"
+        - "Independent Migrated Wiki"
+        - "Other Lore Source"
+    validations:
+      required: true
+
+  - type: textarea
+    id: canon_justification
+    attributes:
+      label: "Fandom(s) & Canon Justification"
+      description: "Which fandom(s) or works does this source cover, why is fresh web lookup needed, and why do existing allowlisted domains not already cover it?"
+      placeholder: |
+        - Fandom / franchise:
+        - Types of canon facts documented (characters, timelines, worldbuilding, transcripts):
+        - Why existing allowlisted hosts do not cover this adequately:
+    validations:
+      required: true
+
+  - type: textarea
+    id: live_screenshots
+    attributes:
+      label: "Live Site Screenshots"
+      description: "Drag and drop screenshots showing: (a) the homepage, (b) a sample character, lore, or discussion page, and (c) the browser address bar displaying https:// and the exact domain."
+      placeholder: |
+        Attach screenshots directly in this box:
+        1. Homepage screenshot:
+        2. Sample lore/character/thread page screenshot:
+        3. Address bar screenshot showing https:// and exact domain:
+    validations:
+      required: true
+
+  - type: textarea
+    id: wayback_history
+    attributes:
+      label: "Wayback Machine 5-Year History & Consistency Proof"
+      description: |
+        Provide Wayback Machine (`web.archive.org`) capture links AND screenshots spanning at least 5 years: one from 5+ years ago, one from ~2 to 3 years ago, and one recent capture.
+
+        **Consistency rule:** The domain must have provided the same fandom, wiki, or lore purpose continuously over those 5+ years. Expired or repurposed domains that hosted unrelated content before switching to a wiki or forum are rejected.
+      placeholder: |
+        - Capture 5+ years ago (date, web.archive.org URL, and screenshot):
+        - Capture ~2 to 3 years ago (date, web.archive.org URL, and screenshot):
+        - Recent capture (date, web.archive.org URL, and screenshot):
+        - Notes confirming consistent service across all captures:
+    validations:
+      required: true
+
+  - type: textarea
+    id: migration_notice
+    attributes:
+      label: "Official Wiki / Platform Migration Notice (Required if domain is under 5 years old)"
+      description: |
+        For scenarios like Minecraft Wiki moving away from Fandom to its own dedicated site (`minecraft.wiki`), provide:
+        (a) 5+ years of consistent Wayback Machine history for the predecessor site/wiki,
+        (b) the official migration notice link and screenshot (community vote/RFC, pinned banner on the legacy site, or publisher/admin announcement), and
+        (c) evidence that the established community or admins operate the new domain rather than an unaffiliated scraper or clone.
+      placeholder: |
+        Leave blank if the proposed domain itself already has 5+ years of consistent Wayback Machine history.
+
+        - Predecessor domain & 5-year Wayback Machine links + screenshots:
+        - Official migration notice URL & screenshot:
+        - Evidence of admin/community continuity (RFC, vote, pinned notice, publisher statement):
+    validations:
+      required: false
+
+  - type: textarea
+    id: safety_verification
+    attributes:
+      label: "Safety Verification (VirusTotal & Google Safe Browsing)"
+      description: "Attach screenshots or paste concise summaries of clean results from VirusTotal and Google Safe Browsing Site Status. Confirm the site serves HTTPS only, forces no downloads, and avoids malicious redirects."
+      placeholder: |
+        - VirusTotal result (clean vendor summary + screenshot):
+        - Google Safe Browsing Site Status result (summary + screenshot):
+        - HTTPS-only / redirect / forced-download observations:
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: submission_checklist
+    attributes:
+      label: "Submission Checklist"
+      options:
+        - label: "The domain uses strict `https://` with an ASCII-only hostname (no Punycode, no IP literal, no URL shortener, no raw file/paste host)."
+          required: true
+        - label: "I attached screenshots of the live site (including the HTTPS address bar) and Wayback Machine captures."
+          required: true
+        - label: "I confirmed 5+ years of consistent lore/fandom service on Wayback Machine, OR attached an official migration notice plus 5+ years of predecessor history."
+          required: true
+        - label: "I verified the domain shows clean status on VirusTotal and/or Google Safe Browsing Site Status."
+          required: true

@@ -625,8 +625,8 @@ class PackagerAndCliTests(unittest.TestCase):
         )
         verdict = verify_verdicts(scan, [])
         self.assertEqual(verdict.overall_verdict, "PASS", f"Repo findings: {verdict.repo_findings}")
-        self.assertEqual(len(verdict.scan.skills), 12)
-        self.assertEqual(verdict.passed_count, 12)
+        self.assertEqual(len(verdict.scan.skills), 13)
+        self.assertEqual(verdict.passed_count, 13)
         self.assertEqual(verdict.blocked_count, 0)
 
     def test_sealed_release_manifest_fields_and_default_branch_policy_off(self) -> None:
