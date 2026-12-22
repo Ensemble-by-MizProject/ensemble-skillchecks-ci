@@ -27,7 +27,7 @@ jobs:
 
       - name: Run Ensemble Skill Security Index & Package
         id: ensemble_skills
-        uses: Mizumo-prjkt/ensemble-skillchecks-ci@v1
+        uses: Ensemble-by-MizProject/ensemble-skillchecks-ci@v1
         with:
           skills-root: "."
           layout-mode: "community-root"

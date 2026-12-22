@@ -465,6 +465,97 @@ def split_lines_like_rust(content: str) -> list[str]:
     return [line[:-1] if line.endswith("\r") else line for line in lines]
 
 
+EXTERNAL_LINK_ERROR_MSG = (
+    "External links are restricted to curated HTTPS wiki, fandom lore, community forum, "
+    "and YouTube transcript sources, or internal ensemble:// URIs."
+)
+
+ALLOWED_REFERENCE_DOMAINS: tuple[str, ...] = (
+    # Wikis & Lore Encyclopedias
+    "fandom.com",
+    "miraheze.org",
+    "wiki.gg",
+    "wikipedia.org",
+    "wiktionary.org",
+    "wikidot.com",
+    "tvtropes.org",
+    "bulbapedia.bulbagarden.net",
+    "uesp.net",
+    "lexicanum.com",
+    "coppermind.net",
+    "halopedia.org",
+    "destinypedia.com",
+    "serebii.net",
+    "hoyowiki.com",
+    "wiki.hoyolab.com",
+    "sekaipedia.org",
+    "projectsekai.wiki",
+    "bg3.wiki",
+    "fextralife.com",
+    "minecraft.wiki",
+    "stardewvalleywiki.com",
+    "finalfantasywiki.com",
+    "khwiki.com",
+    "touhouwiki.net",
+    "typemoon.wiki",
+    "prydwen.gg",
+    "myanimelist.net",
+    "anilist.co",
+    "vndb.org",
+    "novelupdates.com",
+    "starwars.com",
+    "tolkiengateway.net",
+    "awoiaf.westeros.org",
+    "fanlore.org",
+    "archiveofourown.org",
+    # Community Lore Forums & Discussion Threads
+    "reddit.com",
+    "forums.spacebattles.com",
+    "spacebattles.com",
+    "forums.sufficientvelocity.com",
+    "sufficientvelocity.com",
+    "forums.questionablequesting.com",
+    "hoyolab.com",
+    "resetera.com",
+    "gamefaqs.gamespot.com",
+    "forum.novelupdates.com",
+    "tumblr.com",
+    "discourse.org",
+    "discourse.group",
+    # YouTube (transcripts & canon recaps)
+    "youtube.com",
+    "youtu.be",
+)
+
+BLOCKED_DOWNLOAD_EXTENSIONS: tuple[str, ...] = (
+    ".exe",
+    ".msi",
+    ".sh",
+    ".ps1",
+    ".bat",
+    ".cmd",
+    ".dmg",
+    ".apk",
+    ".zip",
+    ".tar",
+    ".gz",
+    ".7z",
+    ".rar",
+    ".py",
+    ".js",
+    ".mjs",
+    ".jar",
+    ".dll",
+    ".so",
+    ".scr",
+    ".deb",
+    ".rpm",
+    ".appimage",
+)
+
+_URL_CLOSING_DELIMS = frozenset({")", "]", ">", '"', "'", "`", ",", ";"})
+
+
 def is_allowed_internal_uri(target: str) -> bool:
     clean = target.strip().lstrip("<").rstrip(">")
     parts = clean.split()
@@ -474,6 +565,121 @@ def is_allowed_internal_uri(target: str) -> bool:
         or first.startswith("ensemble://guide/")
         or first.startswith("ensemble://skills/community/")
     )
+
+
+def is_allowed_reference_url(target: str) -> bool:
+    """Returns True only for curated HTTPS wiki, lore, forum, and YouTube URLs."""
+    trimmed = target.strip()
+    if not trimmed or any(
+        unicodedata.category(ch) == "Cc" or (ch.isspace() and ch != " ")
+        for ch in trimmed
+    ):
+        return False
+
+    first_token = trimmed.split(" ", 1)[0]
+    if not first_token:
+        return False
+    trailing = trimmed[len(first_token) :].strip()
+    if trailing:
+        is_md_title = (
+            (len(trailing) >= 2 and trailing.startswith('"') and trailing.endswith('"'))
+            or (len(trailing) >= 2 and trailing.startswith("'") and trailing.endswith("'"))
+            or (len(trailing) >= 2 and trailing.startswith("(") and trailing.endswith(")"))
+        )
+        if not is_md_title:
+            return False
+
+    clean = first_token.lstrip("<").rstrip(">")
+    if not clean or "\\" in clean:
+        return False
+    if any(ch.isspace() or unicodedata.category(ch) == "Cc" for ch in clean):
+        return False
+
+    if len(clean) <= 8 or clean[:8].lower() != "https://":
+        return False
+
+    rest = clean[8:]
+    auth_end = len(rest)
+    for sep in ("/", "?", "#"):
+        idx = rest.find(sep)
+        if idx != -1 and idx < auth_end:
+            auth_end = idx
+    authority = rest[:auth_end]
+    after_auth = rest[auth_end:]
+
+    if (
+        not authority
+        or not authority.isascii()
+        or "@" in authority
+        or "[" in authority
+        or "]" in authority
+    ):
+        return False
+
+    if ":" in authority:
+        host_raw, port = authority.split(":", 1)
+        if port != "443":
+            return False
+    else:
+        host_raw = authority
+
+    host = host_raw.lower()
+    if not host or host.startswith(".") or host.endswith(".") or ".." in host:
+        return False
+
+    labels = host.split(".")
+    for label in labels:
+        if (
+            not label
+            or label.startswith("-")
+            or label.endswith("-")
+            or label.startswith("xn--")
+            or not all(c.isascii() and (c.isalnum() or c == "-") for c in label)
+        ):
+            return False
+
+    if all(label.isdigit() for label in labels):
+        return False
+
+    path_end = len(after_auth)
+    for sep in ("?", "#"):
+        idx = after_auth.find(sep)
+        if idx != -1 and idx < path_end:
+            path_end = idx
+    path_lower = after_auth[:path_end].lower()
+    if any(path_lower.endswith(ext) for ext in BLOCKED_DOWNLOAD_EXTENSIONS):
+        return False
+
+    return any(
+        host == domain or host.endswith(f".{domain}")
+        for domain in ALLOWED_REFERENCE_DOMAINS
+    )
+
+
+def _is_allowed_link_target(target: str) -> bool:
+    return is_allowed_internal_uri(target) or is_allowed_reference_url(target)
+
+
+def _extract_bare_url_token(line: str, start: int) -> str:
+    slice_text = line[start:]
+    end = len(slice_text)
+    for idx, ch in enumerate(slice_text):
+        if ch.isspace() or ch in _URL_CLOSING_DELIMS:
+            end = idx
+            break
+    return slice_text[:end].rstrip(".")
+
+
+def _link_target_token_span(line: str, group_start: int, raw_target: str) -> tuple[int, int]:
+    trimmed_front = raw_target.lstrip()
+    leading_ws = len(raw_target) - len(trimmed_front)
+    trimmed_angle = trimmed_front.lstrip("<")
+    leading_angle = len(trimmed_front) - len(trimmed_angle)
+    start = group_start + leading_ws + leading_angle
+    parts = trimmed_angle.split()
+    first_tok = parts[0].rstrip(">") if parts else ""
+    end = min(start + len(first_tok), len(line))
+    return (start, end)
 
 
 def validate_skill_slug(raw: str) -> str:
@@ -766,36 +972,71 @@ def validate_skill_markdown(
                 line,
             )
 
+        allowed_url_spans: list[tuple[int, int]] = []
+
         for match in _RE_MD_INLINE_LINK.finditer(line):
             target = match.group(1) or ""
-            if not is_allowed_internal_uri(target):
+            if _is_allowed_link_target(target):
+                allowed_url_spans.append(
+                    _link_target_token_span(line, match.start(1), target)
+                )
+            else:
                 _push_finding(
                     findings,
                     counts,
                     "EXTERNAL_LINK_RULE",
                     "block",
                     line_no,
-                    "External Markdown links are prohibited in imported skills; only plain text and ensemble:// MCP URIs are permitted.",
+                    EXTERNAL_LINK_ERROR_MSG,
                     line,
                 )
 
         ref_match = _RE_MD_REF_LINK.search(line)
         if ref_match:
             target = ref_match.group(1) or ""
-            if not is_allowed_internal_uri(target):
+            if _is_allowed_link_target(target):
+                allowed_url_spans.append(
+                    _link_target_token_span(line, ref_match.start(1), target)
+                )
+            else:
                 _push_finding(
                     findings,
                     counts,
                     "EXTERNAL_LINK_RULE",
                     "block",
                     line_no,
-                    "Reference link definitions targeting external URLs are prohibited in imported skills.",
+                    EXTERNAL_LINK_ERROR_MSG,
                     line,
                 )
 
+        bare_url_blocked = False
+        for match in _RE_BARE_URL.finditer(line):
+            start = match.start()
+            if any(s == start for s, _ in allowed_url_spans):
+                continue
+            token = _extract_bare_url_token(line, start)
+            token_lower = token.lower()
+            is_wiki_file_namespace = (
+                token_lower.startswith("file:")
+                and not token_lower.startswith("file://")
+                and any(s < start < e for s, e in allowed_url_spans)
+            )
+            if is_wiki_file_namespace:
+                continue
+            if _is_allowed_link_target(token):
+                allowed_url_spans.append((start, start + len(token)))
+            else:
+                bare_url_blocked = True
+                break
+
+        bare_www_blocked = any(
+            not any(match.start() >= s and match.end() <= e for s, e in allowed_url_spans)
+            for match in _RE_BARE_WWW.finditer(line)
+        )
+
         if (
-            _RE_BARE_URL.search(line)
-            or _RE_BARE_WWW.search(line)
+            bare_url_blocked
+            or bare_www_blocked
             or _RE_HTML_LINK_TAG.search(line)
             or _RE_LINK_RULE_DIRECTIVE.search(line)
         ):
@@ -805,7 +1046,7 @@ def validate_skill_markdown(
                 "EXTERNAL_LINK_RULE",
                 "block",
                 line_no,
-                "External URLs, HTML link tags, or link-following instructions are disallowed in skills.",
+                EXTERNAL_LINK_ERROR_MSG,
                 line,
             )
 

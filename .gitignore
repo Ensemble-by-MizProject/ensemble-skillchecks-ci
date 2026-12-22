@@ -1,1 +1,3 @@
-skills/ensemble_skill_ci/__pycache__
+__pycache__/
+*.pyc
+dist/
