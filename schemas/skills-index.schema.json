@@ -58,6 +58,13 @@
           "title": { "type": "string" },
           "description": { "type": "string" },
           "declaredVersion": { "type": ["string", "null"] },
+          "category": { "type": ["string", "null"] },
+          "subcategory": { "type": ["string", "null"] },
+          "fandom": { "type": ["string", "null"] },
+          "tags": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
           "builtinPassed": { "type": "boolean" },
           "finalVerdict": { "type": "string", "enum": ["PASS", "WARN", "BLOCK"] }
         }

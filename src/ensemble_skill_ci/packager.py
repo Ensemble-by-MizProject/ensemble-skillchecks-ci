@@ -453,6 +453,10 @@ def package_verified_skills(
                     "path": f"{s.slug}/SKILL.md",
                     "sha256": s.sha256,
                     "declaredVersion": s.declared_version,
+                    "category": s.category,
+                    "subcategory": s.subcategory,
+                    "fandom": s.fandom,
+                    "tags": s.tags,
                     "verdict": s.final_verdict,
                 }
                 for s in sorted(verdict.scan.skills, key=lambda item: item.slug)

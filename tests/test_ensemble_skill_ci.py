@@ -625,8 +625,8 @@ class PackagerAndCliTests(unittest.TestCase):
         )
         verdict = verify_verdicts(scan, [])
         self.assertEqual(verdict.overall_verdict, "PASS", f"Repo findings: {verdict.repo_findings}")
-        self.assertEqual(len(verdict.scan.skills), 13)
-        self.assertEqual(verdict.passed_count, 13)
+        self.assertEqual(len(verdict.scan.skills), 14)
+        self.assertEqual(verdict.passed_count, 14)
         self.assertEqual(verdict.blocked_count, 0)
 
     def test_sealed_release_manifest_fields_and_default_branch_policy_off(self) -> None:
@@ -667,6 +667,10 @@ class PackagerAndCliTests(unittest.TestCase):
                 self.assertEqual(index["tagName"], manifest["versionId"])
                 self.assertEqual(index["commitSha"], fake_sha)
                 self.assertEqual(manifest["skills"][0]["declaredVersion"], "1.2.3")
+                self.assertIn("category", manifest["skills"][0])
+                self.assertIn("subcategory", manifest["skills"][0])
+                self.assertIn("fandom", manifest["skills"][0])
+                self.assertIn("tags", manifest["skills"][0])
                 self.assertTrue(manifest["versionId"].startswith("v1.2.3-"))
                 self.assertTrue(manifest["versionId"].endswith(manifest["contentSha256"][:12]))
         finally:
@@ -674,6 +678,78 @@ class PackagerAndCliTests(unittest.TestCase):
                 os.environ.pop("GITHUB_SHA", None)
             else:
                 os.environ["GITHUB_SHA"] = old_sha
+
+    def test_skill_taxonomy_parsing_and_warnings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            skills_root = Path(tmp) / "skills"
+            _write_skill(
+                skills_root,
+                "valid-lore",
+                (
+                    "---\n"
+                    "name: valid-lore\n"
+                    "author: writer-one\n"
+                    "version: 1.0.0\n"
+                    "description: Valid world mechanics skill.\n"
+                    "category: lore\n"
+                    "subcategory: descriptive-world\n"
+                    "fandom: Original Fiction\n"
+                    "tags:\n"
+                    "  - worldbuilding\n"
+                    "  - mechanics\n"
+                    "---\n\n"
+                    "# Valid Lore\n\nClean guidance.\n"
+                ),
+            )
+            _write_skill(
+                skills_root,
+                "bad-cat",
+                (
+                    "---\n"
+                    "name: bad-cat\n"
+                    "author: writer-one\n"
+                    "version: 1.0.0\n"
+                    "description: Unknown category test.\n"
+                    "category: bogus\n"
+                    "subcategory: unknown-sub\n"
+                    "---\n\n"
+                    "# Bad Cat\n\nClean guidance.\n"
+                ),
+            )
+            _write_skill(
+                skills_root,
+                "mismatch-cat",
+                (
+                    "---\n"
+                    "name: mismatch-cat\n"
+                    "author: writer-one\n"
+                    "version: 1.0.0\n"
+                    "description: Mismatched subcategory test.\n"
+                    "category: lore\n"
+                    "subcategory: prose-and-dialogue\n"
+                    "---\n\n"
+                    "# Mismatch Cat\n\nClean guidance.\n"
+                ),
+            )
+            scan = scan_repository(skills_root, layout_mode="community-root", branch_policy_mode="off")
+            by_slug = {s.slug: s for s in scan.skills}
+
+            valid = by_slug["valid-lore"]
+            self.assertEqual(valid.final_verdict, "PASS")
+            self.assertEqual(valid.category, "lore")
+            self.assertEqual(valid.subcategory, "descriptive-world")
+            self.assertEqual(valid.fandom, "Original Fiction")
+            self.assertEqual(valid.tags, ["worldbuilding", "mechanics"])
+
+            bad = by_slug["bad-cat"]
+            self.assertEqual(bad.final_verdict, "WARN")
+            bad_codes = {f.code for f in bad.findings}
+            self.assertIn("INVALID_SKILL_CATEGORY", bad_codes)
+            self.assertIn("INVALID_SKILL_SUBCATEGORY", bad_codes)
+
+            mismatch = by_slug["mismatch-cat"]
+            self.assertEqual(mismatch.final_verdict, "WARN")
+            self.assertIn("SUBCATEGORY_CATEGORY_MISMATCH", {f.code for f in mismatch.findings})
 
 
 if __name__ == "__main__":

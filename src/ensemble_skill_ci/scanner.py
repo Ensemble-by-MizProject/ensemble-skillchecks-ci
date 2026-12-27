@@ -22,6 +22,43 @@ MAX_FINDINGS_PER_CODE = 5
 MAX_EXCERPT_CHARS = 120
 COMMUNITY_SKILL_URI_PREFIX = "ensemble://skills/community/"
 
+SKILL_CATEGORIES: tuple[str, ...] = ("craft", "canon", "lore", "publishing", "utility")
+
+SKILL_SUBCATEGORIES_BY_CATEGORY: dict[str, tuple[str, ...]] = {
+    "craft": (
+        "prose-and-dialogue",
+        "pacing-and-structure",
+        "character-and-relationships",
+        "genre-and-tone",
+    ),
+    "canon": (
+        "fandom-mechanics",
+        "fandom-dossier",
+        "timeline-and-continuity",
+        "crossover-integration",
+    ),
+    "lore": (
+        "descriptive-world",
+        "magic-and-power-systems",
+        "factions-and-politics",
+        "lore-graph-templates",
+    ),
+    "publishing": (
+        "workskin-and-layout",
+        "tagging-and-metadata",
+        "html-and-accessibility",
+    ),
+    "utility": (
+        "beta-and-proofing",
+        "research-and-intake",
+        "localization-and-scripts",
+    ),
+}
+
+ALL_SKILL_SUBCATEGORIES: frozenset[str] = frozenset(
+    sub for subs in SKILL_SUBCATEGORIES_BY_CATEGORY.values() for sub in subs
+)
+
 BLOCKED_CODE_LANGUAGES: frozenset[str] = frozenset(
     {
         "bash",
@@ -295,6 +332,10 @@ class SkillMetadata:
     title: str
     description: str
     version: str | None
+    category: str | None = None
+    subcategory: str | None = None
+    fandom: str | None = None
+    tags: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -312,6 +353,10 @@ class ScannedSkillEntry:
     declared_version: str | None
     builtin_passed: bool
     summary: str
+    category: str | None = None
+    subcategory: str | None = None
+    fandom: str | None = None
+    tags: list[str] = field(default_factory=list)
     findings: list[SkillSecurityFinding] = field(default_factory=list)
     third_party_findings: list[SkillSecurityFinding] = field(default_factory=list)
     third_party_results: list[dict[str, object]] = field(default_factory=list)
@@ -330,6 +375,10 @@ class ScannedSkillEntry:
             "title": self.title,
             "description": self.description,
             "declaredVersion": self.declared_version,
+            "category": self.category,
+            "subcategory": self.subcategory,
+            "fandom": self.fandom,
+            "tags": self.tags,
             "builtinPassed": self.builtin_passed,
             "finalVerdict": self.final_verdict,
             "summary": self.summary,
@@ -712,6 +761,18 @@ def format_community_skill_uri(author: str, slug: str) -> str:
     return f"{COMMUNITY_SKILL_URI_PREFIX}{author}/{slug}"
 
 
+def _parse_tags_value(raw_val: str) -> list[str]:
+    stripped = raw_val.strip()
+    if stripped.startswith("[") and stripped.endswith("]"):
+        stripped = stripped[1:-1]
+    out: list[str] = []
+    for part in stripped.split(","):
+        item = part.strip().strip('"').strip("'")
+        if item:
+            out.append(item)
+    return out
+
+
 def parse_frontmatter(raw: str) -> tuple[dict[str, str], str]:
     trimmed = raw.lstrip()
     fm_block: str | None = None
@@ -733,15 +794,35 @@ def parse_frontmatter(raw: str) -> tuple[dict[str, str], str]:
 
     fields: dict[str, str] = {}
     if fm_block is not None:
+        in_list_key: str | None = None
+        list_items: list[str] = []
         for line in split_lines_like_rust(fm_block):
             clean = line.strip()
+            if in_list_key is not None:
+                if clean.startswith("- "):
+                    item = clean[2:].strip().strip('"').strip("'")
+                    if item:
+                        list_items.append(item)
+                    continue
+                if clean:
+                    if list_items:
+                        fields[in_list_key] = ", ".join(list_items)
+                    in_list_key = None
+                    list_items = []
             if not clean or clean.startswith("#") or ":" not in clean:
                 continue
             key, val = clean.split(":", 1)
             clean_key = key.strip().lower()
-            clean_val = val.strip().strip('"').strip("'")
+            raw_val = val.strip()
+            if clean_key == "tags" and not raw_val:
+                in_list_key = "tags"
+                list_items = []
+                continue
+            clean_val = raw_val.strip('"').strip("'")
             if clean_key and clean_val:
                 fields[clean_key] = clean_val
+        if in_list_key is not None and list_items:
+            fields[in_list_key] = ", ".join(list_items)
     return fields, body
 
 
@@ -757,6 +838,10 @@ def parse_skill_metadata(raw: str, fallback_slug: str) -> SkillMetadata:
     title = fields.get("title") or fields.get("name") or ""
     description = fields.get("description") or ""
     version = fields.get("version")
+    category = fields.get("category", "").strip().lower() or None
+    subcategory = fields.get("subcategory", "").strip().lower() or None
+    fandom = fields.get("fandom", "").strip() or None
+    tags = _parse_tags_value(fields["tags"]) if "tags" in fields else []
 
     body_lines = split_lines_like_rust(body)
     if not title:
@@ -786,6 +871,10 @@ def parse_skill_metadata(raw: str, fallback_slug: str) -> SkillMetadata:
         title=title,
         description=description,
         version=version,
+        category=category,
+        subcategory=subcategory,
+        fandom=fandom,
+        tags=tags,
     )
 
 
@@ -1285,12 +1374,59 @@ def inspect_skill_file(
     resolved_author = meta.author or author
     resolved_uri = format_community_skill_uri(resolved_author, slug)
 
+    if meta.category and meta.category not in SKILL_CATEGORIES:
+        findings.append(
+            SkillSecurityFinding(
+                code="INVALID_SKILL_CATEGORY",
+                severity="warning",
+                line=1,
+                message=(
+                    f"Unknown skill category '{meta.category}'. "
+                    f"Expected one of: {', '.join(SKILL_CATEGORIES)}."
+                ),
+                excerpt=f"category: {meta.category}",
+                rule_id="INVALID_SKILL_CATEGORY",
+            )
+        )
+    if meta.subcategory:
+        if meta.subcategory not in ALL_SKILL_SUBCATEGORIES:
+            findings.append(
+                SkillSecurityFinding(
+                    code="INVALID_SKILL_SUBCATEGORY",
+                    severity="warning",
+                    line=1,
+                    message=(
+                        f"Unknown skill subcategory '{meta.subcategory}'. "
+                        "Use one of the canonical Ensemble subcategories."
+                    ),
+                    excerpt=f"subcategory: {meta.subcategory}",
+                    rule_id="INVALID_SKILL_SUBCATEGORY",
+                )
+            )
+        elif meta.category in SKILL_CATEGORIES:
+            valid_subs = SKILL_SUBCATEGORIES_BY_CATEGORY[meta.category]
+            if meta.subcategory not in valid_subs:
+                findings.append(
+                    SkillSecurityFinding(
+                        code="SUBCATEGORY_CATEGORY_MISMATCH",
+                        severity="warning",
+                        line=1,
+                        message=(
+                            f"Subcategory '{meta.subcategory}' does not belong to category "
+                            f"'{meta.category}' (expected one of: {', '.join(valid_subs)})."
+                        ),
+                        excerpt=f"{meta.category}/{meta.subcategory}",
+                        rule_id="SUBCATEGORY_CATEGORY_MISMATCH",
+                    )
+                )
+
+    has_warnings = any(f.severity == "warning" for f in findings)
     if allowed:
         summary = (
             f"Skill '{relative_path}' passed security validation "
             f"({len(raw_bytes)} bytes, {line_count} lines, zero blocking findings)."
         )
-        verdict = "PASS"
+        verdict = "WARN" if has_warnings else "PASS"
     else:
         block_count = sum(1 for f in findings if f.severity == "block")
         summary = (
@@ -1310,6 +1446,10 @@ def inspect_skill_file(
         title=meta.title,
         description=meta.description,
         declared_version=meta.version,
+        category=meta.category,
+        subcategory=meta.subcategory,
+        fandom=meta.fandom,
+        tags=meta.tags,
         builtin_passed=allowed,
         summary=summary,
         findings=findings,
