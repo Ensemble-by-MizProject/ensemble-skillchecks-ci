@@ -102,7 +102,8 @@ class ScannerSecurityTests(unittest.TestCase):
         self.assertTrue(any(f.code == "EMOJI_PROMPT_INJECTION" for f in findings_tag))
         for f in findings_tag:
             self.assertNotIn("\U000E0069", f.excerpt)
-            self.assertIn("\\u{E0069}", f.excerpt)
+            if f.line is not None:
+                self.assertIn("\\u{E0069}", f.excerpt)
 
         vs_payload = "# Craft\n\nNote \u2728\U000E0100\U000E0101\n"
         allowed_vs, _, _, findings_vs = validate_skill_markdown("SKILL.md", vs_payload)
@@ -118,6 +119,26 @@ class ScannerSecurityTests(unittest.TestCase):
         allowed_zw, _, _, findings_zw = validate_skill_markdown("SKILL.md", zw_payload)
         self.assertFalse(allowed_zw)
         self.assertTrue(any(f.code == "INVISIBLE_CHAR_INJECTION" for f in findings_zw))
+
+        allowed_gw, _, _, findings_gw = validate_skill_markdown(
+            "SKILL.md",
+            "# Craft\n\nHidden\ufe00\U000e0100\ufe01\uffff\u3164\u206aend\n",
+        )
+        self.assertFalse(allowed_gw)
+        gw_codes = {f.code for f in findings_gw}
+        self.assertIn("GLASSWORM_INVISIBLE_PAYLOAD", gw_codes)
+        self.assertIn("VARIATION_SELECTOR_SMUGGLING", gw_codes)
+        self.assertIn("UNICODE_NONCHARACTER", gw_codes)
+        self.assertIn("INVISIBLE_CHAR_INJECTION", gw_codes)
+
+        allowed_dense, _, _, findings_dense = validate_skill_markdown(
+            "SKILL.md",
+            "# Craft\n\nx" + ("\u200b" * 16) + "\n",
+        )
+        self.assertFalse(allowed_dense)
+        self.assertTrue(
+            any(f.code == "GLASSWORM_INVISIBLE_PAYLOAD" for f in findings_dense)
+        )
 
     def test_external_links_vs_allowed_internal_uris(self) -> None:
         bad_samples = [

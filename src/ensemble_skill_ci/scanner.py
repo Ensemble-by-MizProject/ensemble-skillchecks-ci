@@ -438,8 +438,17 @@ def is_unicode_tag(ch: str) -> bool:
     return 0xE0000 <= ord(ch) <= 0xE007F
 
 
+def is_variation_selector(ch: str) -> bool:
+    return 0xFE00 <= ord(ch) <= 0xFE0F
+
+
 def is_variation_selector_supplement(ch: str) -> bool:
     return 0xE0100 <= ord(ch) <= 0xE01EF
+
+
+def is_unicode_noncharacter(ch: str) -> bool:
+    cp = ord(ch)
+    return (0xFDD0 <= cp <= 0xFDEF) or ((cp & 0xFFFF) >= 0xFFFE)
 
 
 def is_bidi_trojan(ch: str) -> bool:
@@ -452,7 +461,8 @@ def is_invisible_or_control(ch: str, is_leading_bom: bool) -> bool:
     if (
         0x200B <= cp <= 0x200F
         or 0x2060 <= cp <= 0x2064
-        or cp in (0x00AD, 0x034F, 0x180E)
+        or 0x206A <= cp <= 0x206F
+        or cp in (0x00AD, 0x034F, 0x180E, 0x115F, 0x1160, 0x3164, 0xFFA0, 0x17B4, 0x17B5)
         or 0xFE00 <= cp <= 0xFE0F
     ):
         return True
@@ -461,6 +471,16 @@ def is_invisible_or_control(ch: str, is_leading_bom: bool) -> bool:
     if unicodedata.category(ch) == "Cc" and ch not in ("\n", "\r", "\t"):
         return True
     return False
+
+
+def _is_cjk_unified_ideograph(ch: str) -> bool:
+    cp = ord(ch)
+    return (
+        0x3400 <= cp <= 0x4DBF
+        or 0x4E00 <= cp <= 0x9FFF
+        or 0xF900 <= cp <= 0xFAFF
+        or 0x20000 <= cp <= 0x2FA1F
+    )
 
 
 def is_emoji_or_pictograph(ch: str) -> bool:
@@ -487,7 +507,9 @@ def sanitize_excerpt(raw: str) -> str:
             break
         if (
             is_unicode_tag(ch)
+            or is_variation_selector(ch)
             or is_variation_selector_supplement(ch)
+            or is_unicode_noncharacter(ch)
             or is_bidi_trojan(ch)
             or is_invisible_or_control(ch, False)
             or is_emoji_or_pictograph(ch)
@@ -885,9 +907,78 @@ def detect_suspicious_directives(text: str) -> list[str]:
     for needle, message in _PROMPT_GUARD_PHRASES:
         if needle in lower:
             warnings.append(message)
-    if any(is_bidi_trojan(ch) and ch != "\u061C" for ch in text):
+
+    has_bidi = False
+    has_tag = False
+    has_nonchar = False
+    has_vs_smuggle = False
+    has_suspicious_inv = False
+    total_zwsp = 0
+
+    for idx, line in enumerate(split_lines_like_rust(text)):
+        prev_char: str | None = None
+        vs_run = 0
+        zwsp_run = 0
+        line_vs_supp = 0
+        for char_idx, ch in enumerate(line):
+            cp = ord(ch)
+            if is_bidi_trojan(ch):
+                has_bidi = True
+            if is_unicode_tag(ch):
+                has_tag = True
+            if is_unicode_noncharacter(ch):
+                has_nonchar = True
+
+            if is_variation_selector(ch):
+                vs_run += 1
+                if vs_run >= 2 or (0xFE00 <= cp <= 0xFE0D):
+                    has_vs_smuggle = True
+            elif is_variation_selector_supplement(ch):
+                vs_run += 1
+                line_vs_supp += 1
+                follows_cjk = prev_char is not None and _is_cjk_unified_ideograph(prev_char)
+                if vs_run >= 2 or not follows_cjk or line_vs_supp >= 4:
+                    has_vs_smuggle = True
+            else:
+                vs_run = 0
+
+            if cp == 0x200B:
+                zwsp_run += 1
+                total_zwsp += 1
+                if zwsp_run >= 2 or total_zwsp >= 5:
+                    has_suspicious_inv = True
+            else:
+                zwsp_run = 0
+
+            is_leading_bom = idx == 0 and char_idx == 0
+            if (
+                0x2060 <= cp <= 0x2064
+                or 0x206A <= cp <= 0x206F
+                or cp in (0x180E, 0x115F, 0x1160, 0x3164, 0xFFA0, 0x17B4, 0x17B5)
+                or (cp == 0xFEFF and not is_leading_bom)
+            ):
+                has_suspicious_inv = True
+            prev_char = ch
+
+    if has_bidi:
         warnings.append(
             "Contains hidden Unicode bidirectional control characters (Trojan Source / visual spoofing risk)."
+        )
+    if has_tag:
+        warnings.append(
+            "Contains hidden Unicode Tag characters (U+E0000..U+E007F) commonly used for invisible prompt smuggling."
+        )
+    if has_nonchar:
+        warnings.append(
+            "Contains Unicode noncharacter codepoints (such as U+FFFF or U+FDD0..U+FDEF) associated with invisible payload obfuscation."
+        )
+    if has_vs_smuggle:
+        warnings.append(
+            "Contains suspicious Unicode Variation Selector sequences (GlassWorm-style invisible payload risk)."
+        )
+    if has_suspicious_inv:
+        warnings.append(
+            "Contains suspicious zero-width or invisible Unicode filler characters (obfuscated content risk)."
         )
     return warnings
 
@@ -994,22 +1085,62 @@ def validate_skill_markdown(
         line_no = idx + 1
         tagged_line = False
         vs_supp_line = False
+        nonchar_line = False
         bidi_line = False
         invisible_line = False
         emoji_line = False
+        vs_run = 0
+        max_vs_run = 0
+        hidden_total = 0
 
         for char_idx, ch in enumerate(line):
+            is_vs = is_variation_selector(ch) or is_variation_selector_supplement(ch)
+            if is_vs:
+                vs_run += 1
+                if vs_run > max_vs_run:
+                    max_vs_run = vs_run
+                hidden_total += 1
+            else:
+                vs_run = 0
+
             if is_unicode_tag(ch):
                 tagged_line = True
+                hidden_total += 1
             elif is_variation_selector_supplement(ch):
                 vs_supp_line = True
+            elif is_unicode_noncharacter(ch):
+                nonchar_line = True
+                hidden_total += 1
             elif is_bidi_trojan(ch):
                 bidi_line = True
+                hidden_total += 1
             elif is_invisible_or_control(ch, idx == 0 and char_idx == 0):
                 invisible_line = True
+                if not is_vs:
+                    hidden_total += 1
             elif is_emoji_or_pictograph(ch):
                 emoji_line = True
 
+        if max_vs_run >= 2 or hidden_total >= 16:
+            _push_finding(
+                findings,
+                counts,
+                "GLASSWORM_INVISIBLE_PAYLOAD",
+                "block",
+                line_no,
+                f"Detected GlassWorm-style invisible Unicode payload ({hidden_total} hidden characters, max Variation Selector run {max_vs_run}).",
+                line,
+            )
+        if nonchar_line:
+            _push_finding(
+                findings,
+                counts,
+                "UNICODE_NONCHARACTER",
+                "block",
+                line_no,
+                "Detected Unicode noncharacter codepoints (U+FDD0..U+FDEF / U+nFFFE..U+nFFFF, including U+FFFF) used for obfuscation.",
+                line,
+            )
         if tagged_line:
             _push_finding(
                 findings,
